@@ -91,7 +91,7 @@ const raw = [
   ['winserver', 'Windows on AWS', 'projects', 'Terraform-provisioned Windows servers in any region with auto-stop and one-link start.', 'https://github.com/flovearth/project-two'],
   ['jenkinsdr', 'Jenkins DR', 'projects', 'Backup and one-click disaster recovery for Jenkins on AWS.', 'https://github.com/flovearth/22_jenkins-disaster-recovery'],
   ['dexter', 'Dexter AI', 'projects', 'Network security platform combining signature-based intrusion detection with ML anomaly detection.'],
-  ['privacy', 'Privacy tools', 'projects', 'A Chrome extension that rejects cookies automatically, and an enterprise cookie-management solution.'],
+  ['privacy', 'Cookie Rejector', 'projects', 'Open-source Chrome extension that rejects non-essential cookies automatically, with safety checks and no network requests.', 'https://github.com/flovearth/pruva-cookie-rejector'],
 
   ['bkt', 'Cloud community', 'community', 'Founded and led a volunteer Cloud Engineering community: 27 events.'],
   ['mentoring', 'Mentoring', 'community', 'Mentoring students and engineers in Linux, cloud, Terraform, Docker and certifications.'],
