@@ -86,10 +86,10 @@ const raw = [
   ['capacity', 'Capacity planning', 'finops', 'An engineering and business decision: workload, availability, limits and cost together.'],
 
   ['learnops', 'LearnOps', 'projects', 'Open-source DevOps learning platform on Google Cloud. I led it from concept to delivery, including the DevOps engineering.', 'https://github.com/Bilgisayar-Kavramlari-Toplulugu/project-learnops'],
-  ['mhews', 'UN Early Warning', 'projects', 'DevOps Lead on the United Nations Multi-Hazard Early Warning System project for Madagascar.', 'https://unaihub.aiforgood.itu.int/activity-details.html?id=1521'],
+  ['mhews', 'UN Early Warning', 'projects', 'DevOps Lead on the United Nations Multi-Hazard Early Warning System project for Madagascar.', 'https://www.mhews.org'],
   ['ghinfra', 'GitHub as code', 'projects', 'Manage a whole GitHub organisation with Terraform: repos, teams and guardrails, with nightly drift reversal.', 'https://github.com/flovearth/74-github-infra'],
   ['winserver', 'Windows on AWS', 'projects', 'Terraform-provisioned Windows servers in any region with auto-stop and one-link start.', 'https://github.com/flovearth/project-two'],
-  ['jenkinsdr', 'Jenkins DR', 'projects', 'Backup and one-click disaster recovery for Jenkins on AWS.'],
+  ['jenkinsdr', 'Jenkins DR', 'projects', 'Backup and one-click disaster recovery for Jenkins on AWS.', 'https://github.com/flovearth/22_jenkins-disaster-recovery'],
   ['dexter', 'Dexter AI', 'projects', 'Network security platform combining signature-based intrusion detection with ML anomaly detection.'],
   ['privacy', 'Privacy tools', 'projects', 'A Chrome extension that rejects cookies automatically, and an enterprise cookie-management solution.'],
 

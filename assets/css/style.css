@@ -305,7 +305,7 @@ body.no-webgl .hint__live { display: none; }
 .project--feature { grid-column: span 2; grid-row: span 2; background: linear-gradient(160deg, var(--glass), var(--glass-strong)); }
 .project__shot { margin: 0 0 .8rem; perspective: 1200px; }
 .project__shot img {
-  width: 100%; border-radius: 12px; border: 1px solid var(--line);
+  width: 100%; height: auto; border-radius: 12px; border: 1px solid var(--line);
   transform: rotateX(7deg) scale(.98); transform-origin: center bottom;
   box-shadow: 0 30px 60px -25px rgba(0, 0, 0, .6);
   transition: transform .8s var(--ease);
