@@ -311,6 +311,7 @@ body.no-webgl .hint__live { display: none; }
   transition: transform .8s var(--ease);
 }
 .project--feature:hover .project__shot img { transform: none; }
+.project:not(.project--feature) .project__shot img { aspect-ratio: 16 / 10; object-fit: cover; }
 .project--feature h3 { font-size: clamp(2.4rem, 5vw, 3.8rem) !important; }
 .project--feature p:not(.project__tag):not(.project__links) { font-size: 1.05rem; max-width: 36rem; }
 .project__tag { color: var(--accent); text-transform: uppercase; letter-spacing: .1em; }
