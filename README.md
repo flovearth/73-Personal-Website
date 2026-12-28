@@ -61,7 +61,7 @@ After running Terraform:
 
 ## Workflows
 - Create AWS resources: [create-aws-resources.yml](.github/workflows/create-aws-resources.yml)
-- Deploy site to S3: [deploy-to-s3.yaml](.github/workflows/deploy-to-s3.yaml). It runs on push to `main` or manually. It publishes only `index.html`, `error.html` and `assets/`, removes stale objects, and sets cache headers (HTML `no-cache`, assets 1 hour) and the JavaScript MIME type. It then smoke-tests the S3 website endpoint (homepage, module MIME type and the 404 page), invalidates CloudFront, waits for the invalidation to finish, and checks https://www.phasezero.uk/.
+- Deploy site to S3: [deploy-to-s3.yaml](.github/workflows/deploy-to-s3.yaml). It runs on push to `main` or manually. It publishes only `index.html`, `error.html` and `assets/`, removes stale objects, and sets cache headers (everything `no-cache` so browsers revalidate, except `assets/vendor/` cached for a week) and the JavaScript MIME type. It then smoke-tests the S3 website endpoint (homepage, module MIME type and the 404 page), invalidates CloudFront, waits for the invalidation to finish, and checks https://www.phasezero.uk/.
 
 ## First-time setup (bootstrap)
 1) Add AWS secrets as described above.

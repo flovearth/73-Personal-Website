@@ -67,16 +67,22 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       # Assets first, then HTML, so a visitor never gets new HTML pointing at missing assets.
+      # File names are not fingerprinted, so browsers must revalidate (cheap 304s) to see changes.
+      # Only the vendored Three.js, which changes on upgrades alone, is cached for longer.
       # --delete removes objects that are no longer part of the site.
       - name: Upload assets
         run: |
           aws s3 sync "$SITE_DIR" "s3://$BUCKET_NAME" --delete --only-show-errors \
             --exclude "*.html" --exclude "*.js" \
-            --cache-control "public, max-age=3600"
+            --cache-control "no-cache"
           aws s3 sync "$SITE_DIR" "s3://$BUCKET_NAME" --delete --only-show-errors \
-            --exclude "*" --include "*.js" \
+            --exclude "*" --include "*.js" --exclude "assets/vendor/*" \
             --content-type "text/javascript; charset=utf-8" \
-            --cache-control "public, max-age=3600"
+            --cache-control "no-cache"
+          aws s3 sync "$SITE_DIR" "s3://$BUCKET_NAME" --delete --only-show-errors \
+            --exclude "*" --include "assets/vendor/*" \
+            --content-type "text/javascript; charset=utf-8" \
+            --cache-control "public, max-age=604800"
 
       - name: Upload HTML
         run: |
