@@ -2,11 +2,24 @@
 
 ## Overview
 This repository deploys a static website to S3 using GitHub Actions and Terraform. It includes:
-- A static site (`index.html`, `error.html`)
+- A static site (`index.html`, `error.html`, `assets/`) with no build step
 - Terraform to provision the S3 buckets and GitHub OIDC role
 - GitHub Actions workflows for provisioning and deployment
 
 For HTTPS and custom-domain setup through CloudFront, see [HTTPS_SETUP.md](HTTPS_SETUP.md).
+
+## Site structure
+- `index.html`: all page content (about, impact, experience, principles, projects, skills, writing, contact)
+- `error.html`: themed 404 page (S3 error document)
+- `assets/js/data.js`: the nodes, groups and links of the 3D skills cluster. It also generates the skills section and the area chips. Edit this file to add or change skills.
+- `assets/js/cluster.js`: the Three.js scene (nodes, edges, traffic packets, drag-to-orbit, picking, scroll focus)
+- `assets/js/main.js`: theme toggle, detail panel, scroll/section behaviour, lazy-loading of the 3D scene
+- `assets/css/style.css`: styles and dark/light themes
+- `assets/vendor/three.min.js`: tree-shaken Three.js bundle. Rebuild it with `tools/build-vendor.sh [version]` only when upgrading Three.js (requires Node.js).
+
+Each `<section>` has a `data-focus` attribute that names the cluster group to highlight while the section is in view.
+
+Preview locally with any static server, for example `npx http-server -p 4173 -c-1 .`, then open http://localhost:4173. Opening the file directly does not work because ES modules need HTTP. Avoid port 8080: local AI tools probe it for Ollama/LM Studio endpoints, which shows up as harmless `/api/ps` or `/v1/models` 404s in the server log.
 
 ## Prerequisites
 - AWS account with permissions to create IAM roles and S3 buckets
@@ -37,6 +50,7 @@ In your GitHub repo:
 3) Add these Repository Variables:
    - `BUCKET_NAME`
    - `AWS_REGION`
+   - `CLOUDFRONT_DISTRIBUTION_ID` (optional): overrides the default distribution (`E16EV3IPFKLPDX`, www.phasezero.uk) whose cache is invalidated after each deploy. Terraform grants the deploy role `cloudfront:CreateInvalidation`/`GetInvalidation` on the distribution set in `terraform.tfvars`.
 4) Add this Secret (for deployment via OIDC):
    - `AWS_ROLE_ARN`
 
@@ -47,7 +61,7 @@ After running Terraform:
 
 ## Workflows
 - Create AWS resources: [create-aws-resources.yml](.github/workflows/create-aws-resources.yml)
-- Deploy site to S3: [deploy-to-s3.yaml](.github/workflows/deploy-to-s3.yaml)
+- Deploy site to S3: [deploy-to-s3.yaml](.github/workflows/deploy-to-s3.yaml). It runs on push to `main` or manually. It publishes only `index.html`, `error.html` and `assets/`, removes stale objects, and sets cache headers (HTML `no-cache`, assets 1 hour) and the JavaScript MIME type. It then smoke-tests the S3 website endpoint (homepage, module MIME type and the 404 page), invalidates CloudFront, waits for the invalidation to finish, and checks https://www.phasezero.uk/.
 
 ## First-time setup (bootstrap)
 1) Add AWS secrets as described above.

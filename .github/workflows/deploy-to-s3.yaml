@@ -1,18 +1,33 @@
-name: Deploy index.html to S3
+name: Deploy website to S3
 
 on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "README.md"
+      - "main.tf"
+      - "terraform.tfvars"
+      - "tools/**"
+      - ".github/workflows/create-aws-resources.yml"
+  workflow_dispatch:
 
 permissions:
   contents: read
   id-token: write
 
+concurrency:
+  group: deploy-website
+  cancel-in-progress: false
+
 env:
   BUCKET_NAME: ${{ vars.BUCKET_NAME }}
   AWS_REGION: ${{ vars.AWS_REGION }}
   AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+  # CloudFront in front of the bucket (www.phasezero.uk). Override with a repo variable if it changes.
+  CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.CLOUDFRONT_DISTRIBUTION_ID || 'E16EV3IPFKLPDX' }}
+  SITE_URL: https://www.phasezero.uk/
+  SITE_DIR: _site
 
 jobs:
   deploy:
@@ -20,35 +35,107 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check configuration
+        run: |
+          missing=0
+          for v in BUCKET_NAME AWS_REGION AWS_ROLE_ARN; do
+            if [ -z "${!v}" ]; then echo "::error::$v is not set (see README)"; missing=1; fi
+          done
+          exit $missing
+
+      # Only the files listed here are published, so repo files (Terraform, tools, docs) can never leak.
+      - name: Build site bundle
+        run: |
+          rm -rf "$SITE_DIR" && mkdir -p "$SITE_DIR"
+          cp index.html error.html "$SITE_DIR"/
+          cp -R assets "$SITE_DIR"/
+          find "$SITE_DIR" -name '.DS_Store' -delete
+          for f in index.html error.html assets/js/main.js assets/js/cluster.js assets/js/data.js \
+                   assets/vendor/three.min.js assets/css/style.css; do
+            test -s "$SITE_DIR/$f" || { echo "::error::Missing $f"; exit 1; }
+          done
+          echo "Bundle contents:" && find "$SITE_DIR" -type f | sort
 
       - name: Configure AWS credentials (OIDC)
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Upload site to S3
+      # Assets first, then HTML, so a visitor never gets new HTML pointing at missing assets.
+      # --delete removes objects that are no longer part of the site.
+      - name: Upload assets
         run: |
-          aws s3 sync . s3://$BUCKET_NAME \
-            --only-show-errors \
-            --exclude ".git/*" \
-            --exclude ".github/*" \
-            --exclude ".terraform/*" \
-            --exclude "*.tfstate" \
-            --exclude "*.tfstate.*" \
-            --exclude "main.tf" \
-            --exclude "terraform.tfvars"
+          aws s3 sync "$SITE_DIR" "s3://$BUCKET_NAME" --delete --only-show-errors \
+            --exclude "*.html" --exclude "*.js" \
+            --cache-control "public, max-age=3600"
+          aws s3 sync "$SITE_DIR" "s3://$BUCKET_NAME" --delete --only-show-errors \
+            --exclude "*" --include "*.js" \
+            --content-type "text/javascript; charset=utf-8" \
+            --cache-control "public, max-age=3600"
 
-      - name: Deployment Summary
+      - name: Upload HTML
         run: |
-          echo "## 🚀 Deployment Successful" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "Your personal website has been deployed!" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### 🌐 Website URLs" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- **S3 Website (HTTP):** http://feyz-sari-personal-website.s3-website.eu-west-2.amazonaws.com/" >> $GITHUB_STEP_SUMMARY
-          echo "- **CloudFront (HTTPS):** https://d27kouz4bklgu9.cloudfront.net/" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "✅ Deployed at: $(date -u +'%Y-%m-%d %H:%M:%S UTC')" >> $GITHUB_STEP_SUMMARY
+          aws s3 sync "$SITE_DIR" "s3://$BUCKET_NAME" --delete --only-show-errors \
+            --exclude "*" --include "*.html" \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "no-cache"
+
+      - name: Smoke test S3 website endpoint
+        run: |
+          # Older regions use "s3-website-<region>", newer ones "s3-website.<region>"
+          case "$AWS_REGION" in
+            us-east-1|us-west-1|us-west-2|eu-west-1|ap-southeast-1|ap-southeast-2|ap-northeast-1|sa-east-1)
+              host="$BUCKET_NAME.s3-website-$AWS_REGION.amazonaws.com" ;;
+            *) host="$BUCKET_NAME.s3-website.$AWS_REGION.amazonaws.com" ;;
+          esac
+          url="http://$host"
+          echo "WEBSITE_URL=$url/" >> "$GITHUB_ENV"
+
+          fail() { echo "::error::$1"; exit 1; }
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors "$url/" -o index.out \
+            || fail "Homepage not reachable at $url/"
+          grep -q "<title>Feyz Sari" index.out || fail "Homepage content is not the expected site"
+
+          ct=$(curl -fsS -o /dev/null -w '%{content_type}' "$url/assets/js/main.js") \
+            || fail "main.js not reachable"
+          case "$ct" in *javascript*) ;; *) fail "main.js served as '$ct'; ES modules need a JavaScript MIME type" ;; esac
+
+          code=$(curl -sS -o notfound.out -w '%{http_code}' "$url/this-page-does-not-exist")
+          [ "$code" = "404" ] || fail "Expected 404 for a missing page, got $code"
+          grep -q "Lost in the" notfound.out || fail "error.html is not being served for 404s"
+          echo "All smoke tests passed for $url/"
+
+      # Runs after the S3 checks so CloudFront never re-caches a broken deploy.
+      - name: Refresh CloudFront cache
+        run: |
+          id=$(aws cloudfront create-invalidation \
+            --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --paths "/*" \
+            --query 'Invalidation.Id' --output text)
+          echo "Invalidation $id created; waiting for it to complete..."
+          aws cloudfront wait invalidation-completed --distribution-id "$CLOUDFRONT_DISTRIBUTION_ID" --id "$id"
+          echo "INVALIDATION_ID=$id" >> "$GITHUB_ENV"
+
+      - name: Smoke test CloudFront (HTTPS)
+        run: |
+          curl -fsS --retry 5 --retry-delay 5 --retry-all-errors "$SITE_URL" -o cf.out \
+            || { echo "::error::$SITE_URL not reachable"; exit 1; }
+          grep -q "<title>Feyz Sari" cf.out || { echo "::error::$SITE_URL is not serving the new site"; exit 1; }
+          echo "CloudFront is serving the new site at $SITE_URL"
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          {
+            if [ "${{ job.status }}" = "success" ]; then echo "## 🚀 Deployment successful"; else echo "## ❌ Deployment failed"; fi
+            echo ""
+            echo "- **Website (HTTPS):** $SITE_URL"
+            echo "- **S3 website (HTTP):** ${WEBSITE_URL:-n/a}"
+            echo "- CloudFront invalidation: ${INVALIDATION_ID:-not completed}"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Finished: $(date -u +'%Y-%m-%d %H:%M:%S UTC')"
+          } >> "$GITHUB_STEP_SUMMARY"

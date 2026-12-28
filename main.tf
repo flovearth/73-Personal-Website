@@ -53,6 +53,13 @@ variable "github_oidc_thumbprint" {
   default     = "6938fd4d98bab03faadb97b34396831e3780aea1"
 }
 
+variable "cloudfront_distribution_id" {
+  description = "CloudFront distribution in front of the website bucket; the deploy role may invalidate its cache"
+  type        = string
+}
+
+data "aws_caller_identity" "current" {}
+
 # --- S3 Bucket for Static Website ---
 resource "aws_s3_bucket" "personal_website" {
   bucket = var.bucket_name
@@ -106,6 +113,16 @@ data "aws_iam_openid_connect_provider" "github" {
 }
 
 # --- IAM Role for GitHub Actions (OIDC) ---
+# The role is shared with the Pruva website (pruva-teknoloji/web-site) until it moves to its own role.
+locals {
+  pruva_github_subjects = [
+    "repo:pruva-teknoloji@346079654/web-site@1503240846:ref:refs/heads/main",
+    "repo:pruva-teknoloji/web-site:ref:refs/heads/main",
+  ]
+  pruva_bucket_arn          = "arn:aws:s3:::pruva-technology-${data.aws_caller_identity.current.account_id}-eu-central-1-an"
+  pruva_cloudfront_dist_arn = "arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/E1LEH4H6YELBSB"
+}
+
 resource "aws_iam_role" "personal_website_github_actions" {
   name = "personal-website-github-actions-role"
 
@@ -126,6 +143,20 @@ resource "aws_iam_role" "personal_website_github_actions" {
             "token.actions.githubusercontent.com:sub" = "repo:${var.github_repo}:ref:refs/heads/${var.github_branch}"
           }
         }
+      },
+      {
+        Sid    = "PruvaWebsiteGitHubActions"
+        Effect = "Allow"
+        Principal = {
+          Federated = data.aws_iam_openid_connect_provider.github.arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "token.actions.githubusercontent.com:aud" = "sts.amazonaws.com"
+            "token.actions.githubusercontent.com:sub" = local.pruva_github_subjects
+          }
+        }
       }
     ]
   })
@@ -143,7 +174,8 @@ resource "aws_iam_role_policy" "personal_website_github_actions_s3" {
         Effect = "Allow"
         Action = ["s3:ListBucket"]
         Resource = [
-          aws_s3_bucket.personal_website.arn
+          aws_s3_bucket.personal_website.arn,
+          local.pruva_bucket_arn
         ]
       },
       {
@@ -155,8 +187,54 @@ resource "aws_iam_role_policy" "personal_website_github_actions_s3" {
           "s3:DeleteObject"
         ]
         Resource = [
-          "${aws_s3_bucket.personal_website.arn}/*"
+          "${aws_s3_bucket.personal_website.arn}/*",
+          local.pruva_bucket_arn
         ]
+      },
+      {
+        Sid      = "PruvaWebsiteListBucket"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = [local.pruva_bucket_arn]
+      },
+      {
+        Sid      = "PruvaWebsiteUploadObjects"
+        Effect   = "Allow"
+        Action   = ["s3:PutObject"]
+        Resource = ["${local.pruva_bucket_arn}/*"]
+      },
+      {
+        Sid      = "PruvaWebsiteDeleteObjects"
+        Effect   = "Allow"
+        Action   = ["s3:DeleteObject"]
+        Resource = ["${local.pruva_bucket_arn}/*"]
+      },
+      {
+        Sid      = "PruvaWebsiteCloudFrontInvalidation"
+        Effect   = "Allow"
+        Action   = ["cloudfront:CreateInvalidation"]
+        Resource = [local.pruva_cloudfront_dist_arn]
+      }
+    ]
+  })
+}
+
+# Kept separate from the S3 policy so it can be managed independently.
+resource "aws_iam_role_policy" "personal_website_github_actions_cloudfront" {
+  name = "personal-website-github-actions-cloudfront-policy"
+  role = aws_iam_role.personal_website_github_actions.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid    = "InvalidateWebsiteCache"
+        Effect = "Allow"
+        Action = [
+          "cloudfront:CreateInvalidation",
+          "cloudfront:GetInvalidation"
+        ]
+        Resource = "arn:aws:cloudfront::${data.aws_caller_identity.current.account_id}:distribution/${var.cloudfront_distribution_id}"
       }
     ]
   })
